@@ -1219,7 +1219,7 @@ def startup():
     init_db()
 
 
-SUPPORT_EMAIL = "neural.flow.io@tutamail.com"
+SUPPORT_EMAIL = "admin@lingovox.online"
 SITE_NAME = "Lingovox"
 
 
