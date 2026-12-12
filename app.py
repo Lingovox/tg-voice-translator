@@ -40,10 +40,10 @@ ADMIN_ID = os.getenv("ADMIN_ID", "").strip()
 BOT_USERNAME = os.getenv("BOT_USERNAME", "").strip().lstrip("@")
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "").strip()
-OPENAI_TEXT_MODEL = os.getenv("OPENAI_TEXT_MODEL", "gpt-5.4-mini").strip()
+OPENAI_TEXT_MODEL = os.getenv("OPENAI_TEXT_MODEL", "gpt-4o-mini").strip()
 OPENAI_TTS_VOICE = os.getenv("OPENAI_TTS_VOICE", "alloy").strip()
 # Распознавание речи: основной движок и запасной (включается, если основной выдал кашу)
-STT_MODEL = os.getenv("STT_MODEL", "gpt-4o-mini-transcribe").strip()
+STT_MODEL = os.getenv("STT_MODEL", "gpt-4o-transcribe").strip()
 STT_FALLBACK_MODEL = os.getenv("STT_FALLBACK_MODEL", "whisper-1").strip()
 
 # ---- Payments (только карта через Paddle) ----
@@ -68,7 +68,6 @@ WA_TOKEN = os.getenv("WA_TOKEN", "").strip()
 WA_PHONE_ID = os.getenv("WA_PHONE_ID", "").strip()
 WA_VERIFY_TOKEN = os.getenv("WA_VERIFY_TOKEN", "lingovox_wa_verify_2024").strip()
 WA_API_URL = f"https://graph.facebook.com/v19.0/{WA_PHONE_ID}/messages"
-WA_PHONE_NUMBER = os.getenv("WA_PHONE_NUMBER", "").strip()  # e.g. 15551234567 for wa.me link
 
 # Смещение часового пояса для границы "сегодня" в статистике (Ташкент = +5)
 STAT_TZ_OFFSET = int(os.getenv("STAT_TZ_OFFSET", "5"))
@@ -1089,47 +1088,22 @@ def build_today_stats(db) -> str:
     )
     revenue = sum(int(p.amount_usd or 0) for p in paid_today)
 
-    # По платформам (WA-юзеры имеют отрицательный telegram_id)
-    wa_translations = (
-        db.query(func.count(UsageEvent.id))
-        .filter(in_today(UsageEvent.created_at), UsageEvent.telegram_id < 0)
-        .scalar() or 0
-    )
-    tg_translations = translations - wa_translations
-
-    wa_active = (
-        db.query(func.count(func.distinct(UsageEvent.telegram_id)))
-        .filter(in_today(UsageEvent.created_at), UsageEvent.telegram_id < 0)
-        .scalar() or 0
-    )
-    tg_active = active_users - wa_active
-
     # Всего (для контекста)
     total_users = db.query(func.count(User.telegram_id)).scalar() or 0
-    total_wa = db.query(func.count(User.telegram_id)).filter(User.platform == "wa").scalar() or 0
-    total_tg = total_users - total_wa
-
-    # Новые по платформам
-    new_wa = (
-        db.query(func.count(User.telegram_id))
-        .filter(in_today(User.created_at), User.platform == "wa")
-        .scalar() or 0
-    )
-    new_tg = new_users - new_wa
 
     minutes_used = seconds_used // 60
     return (
         "📊 Статистика за сегодня\n"
         f"(день по UTC+{STAT_TZ_OFFSET})\n\n"
-        f"👥 Активных юзеров: {active_users} (TG: {tg_active}, WA: {wa_active})\n"
-        f"🆕 Новых юзеров: {new_users} (TG: {new_tg}, WA: {new_wa})\n"
-        f"🎙 Переводов: {translations} (TG: {tg_translations}, WA: {wa_translations})\n"
+        f"👥 Активных юзеров: {active_users}\n"
+        f"🆕 Новых юзеров: {new_users}\n"
+        f"🎙 Переводов: {translations}\n"
         f"   ├ trial: {trial_cnt}\n"
         f"   ├ платных: {paid_cnt}\n"
         f"   └ в режиме диалога: {conv_cnt}\n"
         f"⏱ Использовано: ~{minutes_used} мин\n"
         f"💳 Оплат: {len(paid_today)} на ${revenue}\n\n"
-        f"Всего юзеров: {total_users} (TG: {total_tg}, WA: {total_wa})"
+        f"Всего юзеров в базе: {total_users}"
     )
 
 
@@ -1255,7 +1229,6 @@ def _page(title: str, body: str) -> str:
     return f"""<!doctype html><html lang="en"><head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<meta name="facebook-domain-verification" content="csn3w209sswhq2ribpqhp89cthdfr6" />
 <title>{title} — {SITE_NAME}</title>
 <style>
 :root{{--bg:#0b1020;--card:#121a33;--ink:#e9eefc;--muted:#9fb0d8;--accent:#3b6ef0;--accent2:#7aa2ff;--line:#23304f}}
@@ -1270,11 +1243,8 @@ a:hover{{text-decoration:underline}}
 .hero{{text-align:center;padding:48px 16px 28px}}
 .hero h1{{font-size:40px;line-height:1.15;margin:0 0 14px}}
 .hero p{{font-size:18px;color:var(--muted);max-width:560px;margin:0 auto 26px}}
-.btn-row{{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}}
 .btn{{display:inline-block;background:var(--accent);color:#fff;padding:14px 30px;border-radius:12px;font-weight:600;font-size:16px}}
 .btn:hover{{background:#2f5fd6;text-decoration:none}}
-.btn-wa{{background:#25D366}}
-.btn-wa:hover{{background:#1da851}}
 .grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin:36px 0}}
 .feat{{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px}}
 .feat h3{{margin:0 0 8px;font-size:17px}}
@@ -1303,6 +1273,7 @@ a:hover{{text-decoration:underline}}
 <div class="footer">
   © {year} {SITE_NAME} · Arxipov Stepan (Individual Entrepreneur)
   <br/>Mirzo-Ulugbek district, Parkent ko\'chasi, 231-uy, Tashkent, Uzbekistan
+  <br/>Phone: <a href="tel:+998503022947">+998 50 302 29 47</a>
   <br/><a href="/">Home</a><a href="/blog">Blog</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a>
   <br/>Contact: <a href="mailto:{SUPPORT_EMAIL}">{SUPPORT_EMAIL}</a>
 </div>
@@ -1317,7 +1288,6 @@ def healthz():
 @app.get("/", response_class=HTMLResponse)
 def landing():
     bot_link = f"https://t.me/{BOT_USERNAME}" if BOT_USERNAME else "#"
-    wa_link = f"https://wa.me/{WA_PHONE_NUMBER}" if WA_PHONE_NUMBER else "https://wa.me/998503022947"
     langs = ", ".join(name for name, _ in LANGS)
 
     price_cards = ""
@@ -1330,16 +1300,11 @@ def landing():
             f'<div class="per">${per:.2f} / min</div></div>'
         )
 
-    wa_btn = f'  <a class="btn btn-wa" href="{wa_link}">WhatsApp →</a>' if wa_link else ""
-
     body = f"""
 <div class="hero">
   <h1>Speak any language.<br/>Be understood instantly.</h1>
-  <p>Lingovox is an AI voice translator for Telegram and WhatsApp. Send a voice message — get a natural voice translation back in seconds.</p>
-  <div class="btn-row">
-    <a class="btn" href="{bot_link}">Telegram →</a>
-{wa_btn}
-  </div>
+  <p>Lingovox is an AI voice translator in Telegram. Send a voice message — get a natural voice translation back in seconds.</p>
+  <a class="btn" href="{bot_link}">Start translating →</a>
 </div>
 
 <div class="grid">
@@ -1356,10 +1321,7 @@ def landing():
 <div class="langs"><b>Popular target languages:</b><br/>{langs} — and many more in conversation mode.</div>
 
 <div class="hero" style="padding-top:8px">
-  <div class="btn-row">
-    <a class="btn" href="{bot_link}">Open in Telegram</a>
-{wa_btn}
-  </div>
+  <a class="btn" href="{bot_link}">Open Lingovox in Telegram</a>
 </div>
 """
     return HTMLResponse(content=_page("AI voice translator", body))
@@ -1848,26 +1810,6 @@ async def whatsapp_webhook(request: Request):
 # WhatsApp — helpers и логика
 # =========================================================
 
-_wa_token_alert_sent = False  # чтобы не спамить админу
-
-def _wa_notify_token_expired(status_code: int):
-    """Уведомить админа в Telegram, что WA-токен протух."""
-    global _wa_token_alert_sent
-    if _wa_token_alert_sent or not ADMIN_ID:
-        return
-    if status_code == 401:
-        _wa_token_alert_sent = True
-        try:
-            tg_send_message(
-                int(ADMIN_ID),
-                "🚨 *WhatsApp token expired!*\n\n"
-                "Got 401 from Meta API.\n"
-                "Regenerate token in Graph API Explorer and update WA_TOKEN on Render."
-            )
-        except Exception:
-            pass
-
-
 def wa_send_text(to: str, text: str) -> None:
     """Отправить текстовое сообщение."""
     if not WA_TOKEN or not WA_PHONE_ID:
@@ -1887,7 +1829,6 @@ def wa_send_text(to: str, text: str) -> None:
     )
     if not resp.ok:
         log.error(f"wa_send_text error {resp.status_code}: {resp.text}")
-        _wa_notify_token_expired(resp.status_code)
 
 
 def wa_send_buttons(to: str, body: str, buttons: list) -> None:
@@ -1919,7 +1860,6 @@ def wa_send_buttons(to: str, body: str, buttons: list) -> None:
     )
     if not resp.ok:
         log.error(f"wa_send_buttons error {resp.status_code}: {resp.text}")
-        _wa_notify_token_expired(resp.status_code)
 
 
 def wa_download_audio(media_id: str) -> bytes:
@@ -2144,16 +2084,15 @@ def wa_show_packages(wa_phone: str) -> None:
         to=wa_phone,
         body=(
             "💳 *Buy translation minutes*\n\n"
-            "• 30 min — $10\n"
             "• 60 min — $15\n"
-            "• 180 min — $30\n\n"
-            "Choose a package:\n"
-            "(type *menu* to go back)"
+            "• 180 min — $30\n"
+            "• 600 min — $70\n\n"
+            "Choose a package:"
         ),
         buttons=[
-            {"id": "btn_pkg_P30",  "title": "30 min — $10"},
             {"id": "btn_pkg_P60",  "title": "60 min — $15"},
             {"id": "btn_pkg_P180", "title": "180 min — $30"},
+            {"id": "btn_pkg_P600", "title": "600 min — $70"},
         ],
     )
 
@@ -2234,11 +2173,6 @@ def wa_handle_message(wa_phone: str, message: dict) -> None:
     if msg_type == "text":
         text = message.get("text", {}).get("body", "").strip()
         text_lower = text.lower()
-
-        # Команда "menu" / "back" — вернуться в главное меню
-        if text_lower in ("menu", "back", "назад", "меню", "start"):
-            wa_send_main_menu(wa_phone)
-            return
 
         # Команда "buy" — показать пакеты
         if text_lower in ("buy", "купить", "pay", "оплата"):
